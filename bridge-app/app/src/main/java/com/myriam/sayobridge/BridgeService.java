@@ -46,11 +46,11 @@ public class BridgeService extends Service {
     public static volatile boolean running = false;
 
     private volatile Thread worker;
+    private volatile BluetoothSocket socket;
 
     private boolean alive() {
         return running && Thread.currentThread() == worker;
     }
-    private volatile BluetoothSocket socket;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -127,7 +127,9 @@ public class BridgeService extends Service {
                 }
                 BluetoothDevice device = adapter.getRemoteDevice(address);
                 setStatus("Connecting to " + device.getName() + "…");
-                adapter.cancelDiscovery();
+                // cancelDiscovery() needs BLUETOOTH_SCAN on Android 12+; we never
+                // start a scan ourselves, so just skip it if not allowed.
+                try { adapter.cancelDiscovery(); } catch (SecurityException ignored) { }
 
                 BluetoothSocket s = connect(device);
                 socket = s;
