@@ -20,7 +20,11 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.Toast;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -35,6 +39,7 @@ public class MainActivity extends Activity implements BridgeService.Listener {
     private EditText portInput;
     private TextView statusText;
     private TextView buttonText;
+    private TextView logText;
     private final List<String> addresses = new ArrayList<>();
     private SharedPreferences prefs;
 
@@ -62,7 +67,7 @@ public class MainActivity extends Activity implements BridgeService.Listener {
 
     // ---------------------------------------------------------------- UI
 
-    private LinearLayout buildUi() {
+    private ScrollView buildUi() {
         int pad = dp(20);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -118,7 +123,34 @@ public class MainActivity extends Activity implements BridgeService.Listener {
         root.addView(space());
         root.addView(text("3. Open Geometry Dash through the Geode launcher. "
                 + "Leave this app running in the background.", 14, Color.LTGRAY));
-        return root;
+
+        root.addView(space());
+        LinearLayout logRow = new LinearLayout(this);
+        logRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView logTitle = text("Log", 16, Color.WHITE);
+        logTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        logRow.addView(logTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button copy = new Button(this);
+        copy.setText("Copy log");
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("Sayo Bridge log", BridgeService.getLog()));
+            Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
+        });
+        logRow.addView(copy);
+        root.addView(logRow, matchWrap());
+
+        logText = text("", 12, Color.rgb(200, 200, 200));
+        logText.setTypeface(Typeface.MONOSPACE);
+        logText.setTextIsSelectable(true);
+        logText.setBackgroundColor(Color.rgb(30, 30, 44));
+        logText.setPadding(dp(8), dp(8), dp(8), dp(8));
+        root.addView(logText, matchWrap());
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.rgb(18, 18, 28));
+        scroll.addView(root);
+        return scroll;
     }
 
     private TextView text(String s, int sp, int color) {
@@ -241,7 +273,10 @@ public class MainActivity extends Activity implements BridgeService.Listener {
 
     @Override
     public void onStatus(String status) {
-        runOnUiThread(() -> statusText.setText(status));
+        runOnUiThread(() -> {
+            statusText.setText(status);
+            if (logText != null) logText.setText(BridgeService.getLog());
+        });
     }
 
     @Override
