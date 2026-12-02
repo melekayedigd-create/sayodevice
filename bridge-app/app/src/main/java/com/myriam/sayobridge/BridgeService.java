@@ -158,24 +158,43 @@ public class BridgeService extends Service {
                 socket = null;
                 if (s != null) try { s.close(); } catch (Exception ignored) { }
             }
-            sleep(1000);
+            sleep(2000);
         }
         udp.close();
     }
 
+    /**
+     * Tries 3 ways to open the serial (SPP) link, closing every failed socket
+     * before the next try so the HC-05 is never left half-connected.
+     */
     @SuppressLint("MissingPermission")
     private BluetoothSocket connect(BluetoothDevice device) throws Exception {
-        try {
-            BluetoothSocket s = device.createRfcommSocketToServiceRecord(SPP_UUID);
-            s.connect();
-            return s;
-        } catch (Exception first) {
-            // Some HC-05 clones only accept a direct channel-1 connection.
-            Method m = device.getClass().getMethod("createRfcommSocket", int.class);
-            BluetoothSocket s = (BluetoothSocket) m.invoke(device, 1);
-            s.connect();
-            return s;
+        Exception last = null;
+        for (int attempt = 0; attempt < 3 && alive(); attempt++) {
+            BluetoothSocket s = null;
+            try {
+                if (attempt == 0) {
+                    s = device.createRfcommSocketToServiceRecord(SPP_UUID);
+                } else if (attempt == 1) {
+                    s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                } else {
+                    // Some HC-05 clones only accept a direct channel-1 connection.
+                    Method m = device.getClass().getMethod("createRfcommSocket", int.class);
+                    s = (BluetoothSocket) m.invoke(device, 1);
+                }
+                socket = s;          // lets Stop abort a connect in progress
+                s.connect();
+                return s;
+            } catch (Exception e) {
+                last = e;
+                socket = null;
+                if (s != null) {
+                    try { s.close(); } catch (Exception ignored) { }
+                }
+                sleep(400);
+            }
         }
+        throw last != null ? last : new Exception("stopped");
     }
 
     private static void sleep(long ms) {
