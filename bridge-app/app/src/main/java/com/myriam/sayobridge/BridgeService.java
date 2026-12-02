@@ -44,13 +44,36 @@ public class BridgeService extends Service {
     public static volatile Listener listener;
     public static volatile String lastStatus = "Stopped";
     public static volatile boolean running = false;
+    private static volatile String currentAddress = null;
+
+    // ---- on-screen log (last 40 lines) ----
+    private static final java.util.ArrayDeque<String> LOG = new java.util.ArrayDeque<>();
+
+    public static void log(String line) {
+        String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date());
+        synchronized (LOG) {
+            LOG.addLast(t + "  " + line);
+            while (LOG.size() > 40) LOG.removeFirst();
+        }
+        Listener l = listener;
+        if (l != null) l.onStatus(lastStatus);
+    }
+
+    public static String getLog() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (LOG) {
+            for (String s : LOG) sb.append(s).append('\n');
+        }
+        return sb.toString();
+    }
 
     private volatile Thread worker;
-    private volatile BluetoothSocket socket;
 
     private boolean alive() {
         return running && Thread.currentThread() == worker;
     }
+    private volatile BluetoothSocket socket;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -68,6 +91,13 @@ public class BridgeService extends Service {
 
         startInForeground();
 
+        if (running && worker != null && address != null && address.equals(currentAddress)) {
+            log("Start pressed again - already running, keeping current connection");
+            return START_REDELIVER_INTENT;
+        }
+        currentAddress = address;
+        log("Start: device " + address + ", port " + port);
+
         stopWorker();
         running = true;
         worker = new Thread(() -> runLoop(address, port), "sayo-bridge");
@@ -78,7 +108,9 @@ public class BridgeService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        currentAddress = null;
         stopWorker();
+        log("Stopped by user");
         setStatus("Stopped");
         super.onDestroy();
     }
@@ -134,6 +166,7 @@ public class BridgeService extends Service {
                 BluetoothSocket s = connect(device);
                 socket = s;
                 setStatus("Connected to " + device.getName() + " → port " + port);
+                log("CONNECTED");
 
                 one[0] = 'H';
                 udp.send(packet);
@@ -141,7 +174,7 @@ public class BridgeService extends Service {
                 InputStream in = s.getInputStream();
                 while (alive()) {
                     int b = in.read();
-                    if (b < 0) break;
+                    if (b < 0) { log("HC-05 closed the connection"); break; }
                     if (b == 'D' || b == 'U') {
                         one[0] = (byte) b;
                         udp.send(packet);
@@ -150,7 +183,10 @@ public class BridgeService extends Service {
                     }
                 }
             } catch (Exception e) {
-                if (alive()) setStatus("Disconnected, retrying… (" + e.getMessage() + ")");
+                if (alive()) {
+                    log("Connection lost/failed: " + e);
+                    setStatus("Disconnected, retrying… (" + e.getMessage() + ")");
+                }
             } finally {
                 // Never leave jump held down if the connection drops.
                 try { one[0] = 'U'; udp.send(packet); } catch (Exception ignored) { }
@@ -183,10 +219,13 @@ public class BridgeService extends Service {
                     s = (BluetoothSocket) m.invoke(device, 1);
                 }
                 socket = s;          // lets Stop abort a connect in progress
+                log("Try " + (attempt + 1) + "/3 " + NAMES[attempt] + "...");
                 s.connect();
+                log("Try " + (attempt + 1) + " OK");
                 return s;
             } catch (Exception e) {
                 last = e;
+                log("Try " + (attempt + 1) + " failed: " + e);
                 socket = null;
                 if (s != null) {
                     try { s.close(); } catch (Exception ignored) { }
@@ -196,6 +235,8 @@ public class BridgeService extends Service {
         }
         throw last != null ? last : new Exception("stopped");
     }
+
+    private static final String[] NAMES = {"secure", "insecure", "channel 1"};
 
     private static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
